@@ -1,0 +1,15 @@
+#define ROM_START 0x0
+#define ROM_END 0x7FFF
+#define VRAM_START 0x8000
+#define VRAM_END 0x9FFF
+#define ERAM_START 0xA000
+#define ERAM_END 0xBFFF
+#define WRAM_START 0xC000
+#define WRAM_END 0xDFFF
+#define ECHO_START 0xE000
+#define ECHO_END 0xFDFF
+#define OAM_START 0xFE00
+#define OAM_END 0xFE9F
+
+#define HRAM_START 0xFF80
+#define HRAM_END 0xFFFE

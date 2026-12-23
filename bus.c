@@ -1,29 +1,20 @@
 #include "bus.h"
+#include "cartridge.h"
+#include "memory_map.h"
 
-#define ROM_START 0x0
-#define ROM_END 0x7FFF
-#define VRAM_START 0x8000
-#define VRAM_END 0x9FFF
-
-#define WRAM_START 0xC000
-#define WRAM_END 0xDFFF
-#define ECHO_START 0xE000
-#define ECHO_END 0xFDFF
-
-#define OAM_START 0xFE00
-#define OAM_END 0xFE9F
-#define HRAM_START 0xFF80
-#define HRAM_END 0xFFFE
 
 enum MemorySector{
     NOT_VALID = 0,
     ROM_SECTOR,
-    WRAM_SECTOR, VRAM_SECTOR, HRAM_SECTOR, OAM_SECTOR,
-    ECHO_SECTOR
+    WRAM_SECTOR,
+    ERAM_SECTOR, 
+    VRAM_SECTOR,
+    HRAM_SECTOR,
+    ECHO_SECTOR,
+    OAM_SECTOR
 };
 
 
-static uint8_t rom[ROM_END - ROM_START + 1u];
 static uint8_t vram[VRAM_END - VRAM_START + 1u];
 static uint8_t wram[WRAM_END - WRAM_START + 1u];
 static uint8_t hram[HRAM_END - HRAM_START + 1u];
@@ -35,7 +26,8 @@ uint8_t bus_read(uint16_t address) {
     enum MemorySector sector = get_memory_sector(address);
     switch (sector) {
         case ROM_SECTOR:
-            return rom[address - ROM_START];
+        case ERAM_SECTOR:
+            return cartridge_read(address);
         case VRAM_SECTOR:
             return vram[address - VRAM_START];
         case WRAM_SECTOR:
@@ -65,6 +57,9 @@ void bus_write(uint16_t address, uint8_t value) {
         case WRAM_SECTOR:
             wram[address - WRAM_START] = value;
             break;
+        case ERAM_SECTOR:
+            cartridge_write(address, value);
+            break;
         case ECHO_SECTOR:
             wram[address - ECHO_START] = value;
             break;
@@ -88,6 +83,9 @@ static inline enum MemorySector get_memory_sector(uint16_t address) {
     }
     if ((address >= WRAM_START) && (address <= WRAM_END)) {
         return WRAM_SECTOR;
+    }
+    if ((address >= ERAM_START) && (address <= ERAM_END)) {
+        return ERAM_SECTOR;
     }
     if ((address >= ECHO_START) && (address <= ECHO_END)) {
         return ECHO_SECTOR;
