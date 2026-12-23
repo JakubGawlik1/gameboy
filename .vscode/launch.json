@@ -1,0 +1,15 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Game Boy (CodeLLDB)",
+            "type": "lldb",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/gameboy",
+            "cwd": "${workspaceFolder}",
+            "preLaunchTask": "CMake: Build Debug",
+            "preRunCommands": ["breakpoint set --name main --one-shot true"],
+            "terminal": "console"
+        }
+    ]
+}
