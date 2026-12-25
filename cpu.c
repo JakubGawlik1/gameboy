@@ -3,11 +3,6 @@
 #include <assert.h>
 
 
-struct CPU {
-    uint8_t A, B, C, D, E, F, H, L;
-    uint16_t PC, SP;
-};
-
 struct CPU cpu;
 
 #define Z_FLAG_MSK 1U << 7

@@ -4,9 +4,6 @@
 #include "bus.h"
 #include "cartridge.h"
 
-extern struct CPU cpu;
-
-
 int main(void) {
 
     if(load_cartridge("dmg-acid2.gb")) {
