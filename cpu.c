@@ -15,10 +15,14 @@ void cpu_set_state(struct CPU state) {
 #endif
 
 
-#define Z_FLAG_MSK 1U << 7
-#define N_FLAG_MSK 1U << 6
-#define H_FLAG_MSK 1U << 5
-#define C_FLAG_MSK 1U << 4
+#define Z_FLAG_POS 7
+#define Z_FLAG_MSK 1U << Z_FLAG_POS
+#define N_FLAG_POS 6
+#define N_FLAG_MSK 1U << N_FLAG_POS
+#define H_FLAG_POS 5
+#define H_FLAG_MSK 1U << H_FLAG_POS
+#define C_FLAG_POS 4
+#define C_FLAG_MSK 1U << C_FLAG_POS
 
 
 #define BLOCK_0 0b00
@@ -99,6 +103,45 @@ static uint8_t read_operand8(uint8_t code) {
     }
 }
 
+static void arithmetic_8bit(uint8_t operator_code, uint8_t value) {
+    assert(operator_code < 8);
+    uint8_t result;
+    uint8_t c_val;
+
+    switch (operator_code){
+        case 0:
+        case 1:
+            c_val = (operator_code == 1) ? ((cpu.F >> C_FLAG_POS) & 1u) : 0;
+            result = cpu.A + value + c_val;
+            cpu.F = 0;
+            cpu.F |= ((cpu.A & 0xF) + (value & 0xF) + c_val > 0xF) << H_FLAG_POS;
+            cpu.F |= (result < (cpu.A + c_val)) << C_FLAG_POS;
+            break;
+        case 2:
+        case 3:
+        case 7:
+            c_val = (operator_code == 3) ? ((cpu.F >> C_FLAG_POS) & 1u) : 0;
+            result = cpu.A - value - c_val;
+            cpu.F = N_FLAG_MSK;
+            cpu.F |= ((cpu.A & 0xF) - (value & 0xF) - c_val < 0) << H_FLAG_POS;
+            cpu.F |= (cpu.A < (value + c_val)) << C_FLAG_POS;
+            break;
+
+        case 4:
+            result = cpu.A & value;
+            cpu.F = H_FLAG_MSK;
+            break;
+        case 5:
+        case 6:
+            result = (operator_code == 6) ? cpu.A | value : cpu.A ^ value;
+            cpu.F = 0;
+            break;
+
+    }
+    cpu.F |= (result == 0) << Z_FLAG_POS;
+    if (operator_code != 7) { cpu.A = result; }
+}
+
 uint8_t execute(void) {
     uint8_t opcode = bus_read(cpu.PC);
     uint8_t lsb;
@@ -106,6 +149,8 @@ uint8_t execute(void) {
     uint8_t value;
     uint8_t dest_code;
     uint8_t source_code;
+    uint8_t operator_code;
+    uint8_t operand_code;
 
     cpu.PC+=1;
     switch(opcode >> 6) {
@@ -123,7 +168,14 @@ uint8_t execute(void) {
             }
             return 1;
         case BLOCK_2:
-            break;
+            operator_code = (opcode >> 3) & 0b111;
+            operand_code = opcode & 0b111;
+            value = read_operand8(operand_code);
+            arithmetic_8bit(operator_code, value);
+            if (operand_code == 6) {
+                return 2;
+            }
+            return 1;
         case BLOCK_3:
             break;
     }
