@@ -18,6 +18,7 @@ if(BUILD_TESTING)
     endforeach()
 
     add_executable(test_block1 tests/test_block1.c cpu.c)
+    target_compile_definitions(test_block1 PRIVATE CPU_TEST)
     target_include_directories(test_block1 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     foreach(opcode RANGE 64 127)
         math(EXPR hex_opcode "${opcode}" OUTPUT_FORMAT HEXADECIMAL)

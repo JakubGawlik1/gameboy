@@ -31,28 +31,29 @@ static void expect(const char *field, unsigned actual, unsigned expected) {
 }
 
 static void check_cpu(struct CPU expected) {
-    expect("PC", cpu.PC, expected.PC);
-    expect("SP", cpu.SP, expected.SP);
-    expect("A", cpu.A, expected.A);
-    expect("F", cpu.F, expected.F);
-    expect("B", cpu.B, expected.B);
-    expect("C", cpu.C, expected.C);
-    expect("D", cpu.D, expected.D);
-    expect("E", cpu.E, expected.E);
-    expect("H", cpu.H, expected.H);
-    expect("L", cpu.L, expected.L);
+    const struct CPU actual = cpu_get_state();
+    expect("PC", actual.PC, expected.PC);
+    expect("SP", actual.SP, expected.SP);
+    expect("A", actual.A, expected.A);
+    expect("F", actual.F, expected.F);
+    expect("B", actual.B, expected.B);
+    expect("C", actual.C, expected.C);
+    expect("D", actual.D, expected.D);
+    expect("E", actual.E, expected.E);
+    expect("H", actual.H, expected.H);
+    expect("L", actual.L, expected.L);
 }
 
 static void test_ld(uint8_t opcode, struct CPU initial, uint8_t at_hl) {
     cpu_init(0);
-    cpu = initial;
+    cpu_set_state(initial);
     const uint16_t hl = (uint16_t)(initial.H * 256 + initial.L);
-    memory[cpu.PC] = opcode;
+    memory[initial.PC] = opcode;
     memory[hl] = at_hl;
     reads = writes = 0;
 
     // SM83 LD table: rows select the destination, columns select the source.
-    struct CPU expected = cpu;
+    struct CPU expected = initial;
     uint8_t *operands[] = {
         &expected.B, &expected.C, &expected.D, &expected.E,
         &expected.H, &expected.L, &at_hl, &expected.A
@@ -76,11 +77,11 @@ static void test_ld(uint8_t opcode, struct CPU initial, uint8_t at_hl) {
 
 static void test_halt(void) {
     cpu_init(0);
-    memory[cpu.PC] = 0x76;
-    memory[cpu.PC + 1] = 0x47; // LD B, A must not execute while halted.
+    struct CPU expected = cpu_get_state();
+    memory[expected.PC] = 0x76;
+    memory[expected.PC + 1] = 0x47; // LD B, A must not execute while halted.
     memory[0xFFFF] = 0; // IE
     memory[0xFF0F] = 0; // IF
-    struct CPU expected = cpu;
     expected.PC++;
 
     expect("HALT entry M-cycles", execute(), 1);

@@ -7,7 +7,10 @@ struct CPU {
     uint16_t PC, SP;
 };
 
-extern struct CPU cpu;
-
-uint8_t execute();
+uint8_t execute(void);
 void cpu_init(uint8_t checksum);
+
+#ifdef CPU_TEST
+struct CPU cpu_get_state(void);
+void cpu_set_state(struct CPU state);
+#endif

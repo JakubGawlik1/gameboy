@@ -2,8 +2,18 @@
 #include "bus.h"
 #include <assert.h>
 
+static struct CPU cpu;
 
-struct CPU cpu;
+#ifdef CPU_TEST
+struct CPU cpu_get_state(void) {
+    return cpu;
+}
+
+void cpu_set_state(struct CPU state) {
+    cpu = state;
+}
+#endif
+
 
 #define Z_FLAG_MSK 1U << 7
 #define N_FLAG_MSK 1U << 6
@@ -89,7 +99,7 @@ static uint8_t read_operand8(uint8_t code) {
     }
 }
 
-uint8_t execute() {
+uint8_t execute(void) {
     uint8_t opcode = bus_read(cpu.PC);
     uint8_t lsb;
     uint8_t msb;
