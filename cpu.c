@@ -236,6 +236,7 @@ uint8_t execute(void) {
     uint8_t operand_code;
     uint8_t reg_code;
     uint8_t cc;
+    int8_t e;
     uint16_t nn;
 
     cpu.PC+=1;
@@ -335,6 +336,21 @@ uint8_t execute(void) {
                     bus_write(nn, cpu.A);
                     return 2;
 
+                case 0xF8: // LD HL, SP+e8
+                case 0xE8: // ADD SP, e8
+                    e = fetch8();
+                    nn = cpu.SP + e;
+                    cpu.F = 0;
+                    cpu.F |= ((cpu.SP & 0x0F) + ((uint8_t) e & 0xF) > 0x0F) << H_FLAG_POS;
+                    cpu.F |= ((cpu.SP & 0xFF) + (uint8_t) e > 0xFF) << C_FLAG_POS;
+                    if (opcode == 0xF8) {
+                        cpu.H = nn >> 8;
+                        cpu.L = nn & 0xFF;
+                        return 3;
+                    }
+                    cpu.SP = nn;
+                    return 4;
+
                 case 0xE9: // JP HL
                     cpu.PC = getHL();
                     return 1;
@@ -358,6 +374,10 @@ uint8_t execute(void) {
                     cpu.IME = 0;
                     cpu.IME_next = 0;
                     return 1;
+
+                case 0xF9: // LD SP, HL
+                    cpu.SP = getHL();
+                    return 2;
 
                 case 0xFA: // LD A, (a16)
                     nn = fetch16();
