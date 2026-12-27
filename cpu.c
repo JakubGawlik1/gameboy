@@ -295,12 +295,15 @@ uint8_t execute(void) {
                 case 0b11000001:
                     write_r16_stk(reg_code, pop16());
                     return 3;
-                    //pop
                 case 0b11000101:
                     nn = read_r16_stk(reg_code);
                     push16(nn);
                     return 4;
-                    //push
+            }
+            if ((opcode & 0b11000111) == 0b11000111) {
+                push16(cpu.PC);
+                cpu.PC = opcode & 0b00111000;
+                return 4;
             }
             switch (opcode) {
                 case 0xC3: // JP nn
@@ -330,9 +333,21 @@ uint8_t execute(void) {
                     cpu.IME = 0;
                     cpu.IME_next = 0;
                     return 1;
+
                 case 0xFB: // EI
                     cpu.IME_next = 1;
                     return 1;
+                case 0xDB:
+                case 0xDD:
+                case 0xE3:
+                case 0xE4:
+                case 0xEB:
+                case 0xEC:
+                case 0xED:
+                case 0xF4:
+                case 0xFC:
+                case 0xFD:
+                    //TODO Hard Lock
             }
             break;
     }
