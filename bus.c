@@ -1,6 +1,7 @@
 #include "bus.h"
 #include "cartridge.h"
 #include "memory_map.h"
+#include "interrupts.h"
 
 
 enum MemorySector{
@@ -11,7 +12,8 @@ enum MemorySector{
     VRAM_SECTOR,
     HRAM_SECTOR,
     ECHO_SECTOR,
-    OAM_SECTOR
+    OAM_SECTOR,
+    INTERRUPT_SECTOR
 };
 
 
@@ -38,6 +40,8 @@ uint8_t bus_read(uint16_t address) {
             return hram[address - HRAM_START];
         case OAM_SECTOR:
             return oam[address - OAM_START];
+        case INTERRUPT_SECTOR:
+            return get_IE();
         default:
             return 0xFF;
     }
@@ -69,6 +73,9 @@ void bus_write(uint16_t address, uint8_t value) {
         case OAM_SECTOR:
             oam[address - OAM_START] = value;
             break;
+        case INTERRUPT_SECTOR:
+            write_IE(value);
+            break;
         default:
             return;
     }
@@ -95,6 +102,9 @@ static inline enum MemorySector get_memory_sector(uint16_t address) {
     }
     if ((address >= HRAM_START) && (address <= HRAM_END)) {
         return HRAM_SECTOR;
+    }
+    if (address == INTERRUPT_ENABLE_REGISTER) {
+        return INTERRUPT_SECTOR;
     }
     
     return NOT_VALID;
