@@ -1,6 +1,7 @@
 #include "cpu.h"
 #include "bus.h"
 #include <assert.h>
+#include <stdint.h>
 
 static struct CPU cpu;
 
@@ -24,6 +25,10 @@ void cpu_set_state(struct CPU state) {
 #define C_FLAG_POS 4
 #define C_FLAG_MSK 1U << C_FLAG_POS
 
+#define R16STK_POS 4
+#define R16STK_MSK 3U << R16STK_POS
+
+
 
 #define BLOCK_0 0b00
 #define BLOCK_1 0b01
@@ -31,9 +36,77 @@ void cpu_set_state(struct CPU state) {
 #define BLOCK_3 0b11
 #define HALT_OPCODE 0b01110110
 
-
 static uint8_t fetch8(void) {
     return bus_read(cpu.PC++);
+}
+
+static uint16_t fetch16(void) {
+    uint8_t lsb = bus_read(cpu.PC++);
+    uint8_t msb = bus_read(cpu.PC++);
+
+    return (uint16_t) msb << 8 | lsb;
+}
+static uint16_t pop16(void){
+    uint8_t lsb = bus_read(cpu.SP++);
+    uint8_t msb = bus_read(cpu.SP++);
+    return (uint16_t) msb << 8 | lsb;
+}
+static void push16(uint16_t value){
+    bus_write(--cpu.SP, value >> 8);
+    bus_write(--cpu.SP, value & 0xFF);
+}
+
+static uint16_t getHL(void){
+    return (uint16_t) cpu.H << 8 | cpu.L;
+}
+
+static bool check_condition(uint8_t cc) {
+    assert(cc < 4);
+    switch (cc) {
+        case 0:
+            return !(cpu.F & Z_FLAG_MSK);
+        case 1:
+            return (cpu.F & Z_FLAG_MSK);
+        case 2:
+            return !(cpu.F & C_FLAG_MSK);
+        case 3:
+            return (cpu.F & C_FLAG_MSK);
+    }
+
+}
+
+static uint16_t read_r16_stk(uint8_t code) {
+    assert(code < 4);
+    switch (code){
+        case 0:
+            return (uint16_t) cpu.B << 8 | cpu.C;
+        case 1:
+            return (uint16_t) cpu.D << 8 | cpu.E;
+        case 2:
+            return getHL();
+        case 3:
+            return (uint16_t) cpu.A << 8 | cpu.F;
+    }
+}
+static void write_r16_stk(uint8_t code, uint16_t value) {
+    assert(code < 4);
+    switch (code){
+        case 0:
+            cpu.B = value >> 8;
+            cpu.C = value & 0xFF;
+            break;
+        case 1:
+            cpu.D = value >> 8;
+            cpu.E = value & 0xFF;
+            break;
+        case 2:
+            cpu.H = value >> 8;
+            cpu.L = value & 0xFF;
+            break;
+        case 3:
+            cpu.A = value >> 8;
+            cpu.F = value & 0xF0;
+    }
 }
 
 void cpu_init(uint8_t checksum) {
@@ -76,7 +149,7 @@ static void write_operand8(uint8_t code, uint8_t value) {
             cpu.L = value;
             break;
         case 6:
-            bus_write((uint16_t) cpu.H << 8 | cpu.L, value);
+            bus_write(getHL(), value);
             break;
         case 7:
             cpu.A = value;
@@ -100,7 +173,7 @@ static uint8_t read_operand8(uint8_t code) {
         case 5:
             return cpu.L;
         case 6:
-            return bus_read((uint16_t) cpu.H << 8 | cpu.L);
+            return bus_read(getHL());
         case 7:
             return cpu.A;
 
@@ -155,6 +228,9 @@ uint8_t execute(void) {
     uint8_t source_code;
     uint8_t operator_code;
     uint8_t operand_code;
+    uint8_t reg_code;
+    uint8_t cc;
+    uint16_t nn;
 
     cpu.PC+=1;
     switch(opcode >> 6) {
@@ -186,6 +262,58 @@ uint8_t execute(void) {
                 value = fetch8();
                 arithmetic_8bit(operator_code, value);
                 return 2;
+            }
+            cc = (opcode >> 3) & 0b11;
+            switch(opcode & 0b11100111){
+                case 0b11000000:
+                    if (!check_condition(cc)) {return 2;}
+                    cpu.PC = pop16();
+                    return 5;
+                    //ret cond
+                case 0b11000010:
+                    nn = fetch16();
+                    if (!check_condition(cc)) {return 3;}
+                    cpu.PC = nn;
+                    return 4;
+                    //jp cond
+                case 0b11000100:
+                    nn = fetch16();
+                    if (!check_condition(cc)) {return 3;}
+                    push16(cpu.PC);
+                    cpu.PC = nn;
+                    return 6;
+                    //call cond
+            }
+            reg_code = (opcode & R16STK_MSK) >> R16STK_POS;
+            switch(opcode & 0b11001111) {
+                case 0b11000001:
+                    write_r16_stk(reg_code, pop16());
+                    return 3;
+                    //pop
+                case 0b11000101:
+                    nn = read_r16_stk(reg_code);
+                    push16(nn);
+                    return 4;
+                    //push
+            }
+            switch (opcode) {
+                case 0xC3: // JP nn
+                    cpu.PC = fetch16();
+                    return 4;
+
+                case 0xC9: // RET
+                    cpu.PC = pop16();
+                    return 4;
+
+                case 0xCD: // CALL nn
+                    nn = fetch16();
+                    push16(cpu.PC);
+                    cpu.PC = nn;
+                    return 6;
+
+                case 0xE9: // JP HL
+                    cpu.PC = getHL();
+                    return 1;
             }
             break;
     }
