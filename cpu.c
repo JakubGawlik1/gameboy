@@ -325,14 +325,44 @@ uint8_t execute(void) {
                     cpu.IME = 1;
                     return 4;
 
+                case 0xE0: // LDH (a8), A
+                    nn = 0xFF00 | fetch8();
+                    bus_write(nn, cpu.A);
+                    return 3;
+
+                case 0xE2: // LDH (C), A
+                    nn = 0xFF00 | cpu.C;
+                    bus_write(nn, cpu.A);
+                    return 2;
+
                 case 0xE9: // JP HL
                     cpu.PC = getHL();
                     return 1;
+
+                case 0xEA: // LD (a16), A
+                    nn = fetch16();
+                    bus_write(nn, cpu.A);
+                    return 4;
+
+                case 0xF0: // LDH A, (a8)
+                    nn = 0xFF00 | fetch8();
+                    cpu.A = bus_read(nn);
+                    return 3;
+
+                case 0xF2: // LDH A, (C)
+                    nn = 0xFF00 | cpu.C;
+                    cpu.A = bus_read(nn);
+                    return 2;
 
                 case 0xF3: // DI
                     cpu.IME = 0;
                     cpu.IME_next = 0;
                     return 1;
+
+                case 0xFA: // LD A, (a16)
+                    nn = fetch16();
+                    cpu.A = bus_read(nn);
+                    return 4;
 
                 case 0xFB: // EI
                     cpu.IME_next = 1;
