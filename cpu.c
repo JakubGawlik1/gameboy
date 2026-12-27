@@ -32,6 +32,10 @@ void cpu_set_state(struct CPU state) {
 #define HALT_OPCODE 0b01110110
 
 
+static uint8_t fetch8(void) {
+    return bus_read(cpu.PC++);
+}
+
 void cpu_init(uint8_t checksum) {
     cpu.A = 0x01;
     cpu.B = 0x00;
@@ -177,6 +181,12 @@ uint8_t execute(void) {
             }
             return 1;
         case BLOCK_3:
+            if ((opcode & 0b111) == 0b110) {
+                operator_code = (opcode >> 3) & 0b111;
+                value = fetch8();
+                arithmetic_8bit(operator_code, value);
+                return 2;
+            }
             break;
     }
 
