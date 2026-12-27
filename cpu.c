@@ -110,6 +110,8 @@ static void write_r16_stk(uint8_t code, uint16_t value) {
     }
 }
 
+
+
 void cpu_init(uint8_t checksum) {
     cpu.A = 0x01;
     cpu.B = 0x00;
@@ -181,6 +183,83 @@ static uint8_t read_operand8(uint8_t code) {
             return cpu.A;
 
     }
+}
+
+static uint8_t execute_cb(uint8_t opcode) {
+    uint8_t operand_code = opcode & 0b111;
+    uint8_t value;
+    uint8_t temp;
+    uint8_t pos;
+    uint8_t c_val;
+    value = read_operand8(operand_code);
+    if ((opcode & 0xC0) == 0) {
+        switch ((opcode & 0b00111000) >> 3) {
+            case 0: // RLC r8
+                c_val = value >> 7;
+                value = (value << 1) | c_val;
+                break;
+            case 1: // RRC r8
+                c_val = value & 1u;
+                value = (value >> 1) | (c_val << 7);
+                break;
+            case 2: // RL r8
+                c_val = value >> 7;
+                temp = (cpu.F >> C_FLAG_POS) & 1u;
+                value = (value << 1) | temp;
+                break;
+            case 3: // RR r8
+                c_val = value & 1u;
+                temp = (cpu.F >> C_FLAG_POS) & 1u;
+                value = (value >> 1) | (temp << 7);
+                break;
+            case 4: // SLA r8
+                c_val = value >> 7;
+                value = value << 1;
+                break;
+            case 5: // SRA r8
+                temp = value >> 7;
+                c_val = value & 1u;
+                value = (value >> 1) | (temp << 7);
+                break;
+            case 6: // SWAP r8
+                c_val = 0;
+                temp = value & 0xF;
+                value = (value >> 4) | (temp << 4);
+                break;
+            case 7: // SRL r8
+                c_val = value & 1u;
+                value = value >> 1;
+                break;
+        }
+        cpu.F = c_val << C_FLAG_POS;
+        cpu.F |= (value == 0) << Z_FLAG_POS;
+
+        write_operand8(operand_code, value);
+        if (operand_code == 6) { return 4; }
+        return 2;
+
+    }
+    pos = (opcode >> 3) & 0b111;
+    if ((opcode & 0xC0) == 0x40) { // BIT b, r8
+        cpu.F = (cpu.F & C_FLAG_MSK) | H_FLAG_MSK;
+        cpu.F |= ((value & (1u << pos)) == 0) << Z_FLAG_POS;
+        if (operand_code == 6) { return 3; }
+        return 2;
+
+    }
+    if ((opcode & 0xC0) == 0x80) { // RES b, r8
+        value &= ~(1u << pos);
+        write_operand8(operand_code, value);
+        if (operand_code == 6) { return 4; }
+        return 2;
+
+    }
+    value |= (1u << pos); // SET b, r8
+    write_operand8(operand_code, value);
+    if (operand_code == 6) { return 4; }
+    return 2;
+
+
 }
 
 static void arithmetic_8bit(uint8_t operator_code, uint8_t value) {
@@ -314,6 +393,9 @@ uint8_t execute(void) {
                 case 0xC9: // RET
                     cpu.PC = pop16();
                     return 4;
+
+                case 0xCB: // PREFIX CB
+                    return execute_cb(fetch8());
 
                 case 0xCD: // CALL nn
                     nn = fetch16();
