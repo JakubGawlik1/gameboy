@@ -18,7 +18,7 @@ if(BUILD_TESTING)
     endforeach()
 
     function(add_cpu_tests block first last)
-        add_executable(test_${block} tests/test_${block}.c cpu.c)
+        add_executable(test_${block} tests/test_${block}.c cpu.c interrupts.c)
         target_compile_definitions(test_${block} PRIVATE CPU_TEST)
         target_include_directories(test_${block} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
         foreach(opcode RANGE ${first} ${last})

@@ -1,5 +1,6 @@
 #include "cpu.h"
 #include "bus.h"
+#include "interrupts.h"
 #include <assert.h>
 #include <stdint.h>
 
@@ -119,6 +120,8 @@ void cpu_init(uint8_t checksum) {
     cpu.L = 0x4D;
     cpu.PC = 0x0100;
     cpu.SP = 0xFFFE;
+    cpu.IME = false;
+    cpu.IME_next = false;
     
     cpu.F = Z_FLAG_MSK;
     if (checksum) {
@@ -220,6 +223,9 @@ static void arithmetic_8bit(uint8_t operator_code, uint8_t value) {
 }
 
 uint8_t execute(void) {
+    if (cpu.IME && interrupts_pending()) {
+        //TODO
+    }
     uint8_t opcode = bus_read(cpu.PC);
     uint8_t lsb;
     uint8_t msb;
@@ -311,8 +317,21 @@ uint8_t execute(void) {
                     cpu.PC = nn;
                     return 6;
 
+                case 0xD9: // RETI
+                    cpu.PC = pop16();
+                    cpu.IME = 1;
+                    return 4;
+
                 case 0xE9: // JP HL
                     cpu.PC = getHL();
+                    return 1;
+
+                case 0xF3: // DI
+                    cpu.IME = 0;
+                    cpu.IME_next = 0;
+                    return 1;
+                case 0xFB: // EI
+                    cpu.IME_next = 1;
                     return 1;
             }
             break;

@@ -5,6 +5,7 @@
 struct CPU {
     uint8_t A, B, C, D, E, F, H, L;
     uint16_t PC, SP;
+    bool IME, IME_next;
 };
 
 uint8_t execute(void);
