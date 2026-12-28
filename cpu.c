@@ -614,18 +614,42 @@ uint8_t execute(void) {
             cpu.IME_next = 0;
     }
 
+    uint8_t pending_mask = interrupts_pending();
     if (cpu.state == CPU_HALTED) {
-        if (!interrupts_pending()) {
+        if (!pending_mask) {
             return 1;
         }
-
-        if (cpu.IME) {
-            //interrupt
-
-        }
-        else {
+        cpu.state = CPU_RUNNING;
+    }
+    if (cpu.IME && pending_mask) {
+        // two wait states (+2M-cycles)
+        if (cpu.state == CPU_HALT_BUG) {
+            cpu.PC--;
             cpu.state = CPU_RUNNING;
         }
+        push16(cpu.PC);
+        if (pending_mask & INT_VBLANK) {
+            cpu.PC = INT_VBLANK_VECTOR;
+            clear_IF_flag(INT_VBLANK);
+        }
+        else if (pending_mask & INT_LCD) {
+            cpu.PC = INT_LCD_VECTOR;
+            clear_IF_flag(INT_LCD);
+        }
+        else if (pending_mask & INT_TIMER) {
+            cpu.PC = INT_TIMER_VECTOR;
+            clear_IF_flag(INT_TIMER);
+        }
+        else if (pending_mask & INT_SERIAL) {
+            cpu.PC = INT_SERIAL_VECTOR;
+            clear_IF_flag(INT_SERIAL);
+        }
+        else if (pending_mask & INT_JOYPAD) {
+            cpu.PC = INT_JOYPAD_VECTOR;
+            clear_IF_flag(INT_JOYPAD);
+        }
+        cpu.IME = 0;
+        return 5;
     }
 
     uint8_t opcode = bus_read(cpu.PC);
