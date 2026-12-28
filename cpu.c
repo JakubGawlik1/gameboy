@@ -582,6 +582,7 @@ static uint8_t execute_block3(uint8_t opcode) {
         case 0xFB: // EI
             if (cpu.IME_next == 0) {cpu.IME_next = 2;}
             return 1;
+        case 0xD3:
         case 0xDB:
         case 0xDD:
         case 0xE3:
@@ -592,7 +593,7 @@ static uint8_t execute_block3(uint8_t opcode) {
         case 0xF4:
         case 0xFC:
         case 0xFD:
-            //TODO Hard Lock
+            while (1);
     }
     return 0;
 }
