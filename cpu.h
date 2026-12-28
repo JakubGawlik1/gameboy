@@ -2,11 +2,21 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+enum CPUState {
+    CPU_RUNNING,
+    CPU_HALTED,
+    CPU_HALT_BUG,
+    CPU_STOPPED
+};
+
 struct CPU {
     uint8_t A, B, C, D, E, F, H, L;
     uint16_t PC, SP;
-    bool IME, IME_next;
+    bool IME;
+    uint8_t IME_next;
+    enum CPUState state;
 };
+
 
 uint8_t execute(void);
 void cpu_init(uint8_t checksum);

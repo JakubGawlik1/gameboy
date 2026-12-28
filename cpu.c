@@ -37,6 +37,11 @@ void cpu_set_state(struct CPU state) {
 #define BLOCK_3 0b11
 #define HALT_OPCODE 0b01110110
 
+// No wake signal until the joypad is connected.
+#ifndef WAKE
+#define WAKE false
+#endif
+
 static uint8_t fetch8(void) {
     return bus_read(cpu.PC++);
 }
@@ -124,6 +129,7 @@ void cpu_init(uint8_t checksum) {
     cpu.SP = 0xFFFE;
     cpu.IME = false;
     cpu.IME_next = false;
+    cpu.state = CPU_RUNNING;
     
     cpu.F = Z_FLAG_MSK;
     if (checksum) {
@@ -302,12 +308,45 @@ static void arithmetic_8bit(uint8_t operator_code, uint8_t value) {
 }
 
 uint8_t execute(void) {
-    if (cpu.IME && interrupts_pending()) {
-        //TODO
+    if (cpu.state == CPU_STOPPED) {
+        if (!WAKE) {return 0;}
+        cpu.state = CPU_RUNNING;
+        return 1;
     }
+
+    switch (cpu.IME_next) {
+        case 2:
+            cpu.IME_next--;
+            break;
+        case 1:
+            cpu.IME = 1;
+            cpu.IME_next = 0;
+    }
+
+    if (cpu.state == CPU_HALTED) {
+        if (!interrupts_pending()) {
+            return 1;
+        }
+
+        if (cpu.IME) {
+            //interrupt
+
+        }
+        else {
+            cpu.state = CPU_RUNNING;
+        }
+    }
+
     uint8_t opcode = bus_read(cpu.PC);
-    uint8_t lsb;
-    uint8_t msb;
+
+    if (cpu.state == CPU_HALT_BUG) {
+        cpu.state = CPU_RUNNING;
+    }
+    else {
+        cpu.PC+=1;
+    }
+
+
     uint8_t value;
     uint8_t dest_code;
     uint8_t source_code;
@@ -318,13 +357,24 @@ uint8_t execute(void) {
     int8_t e;
     uint16_t nn;
 
-    cpu.PC+=1;
     switch(opcode >> 6) {
         case BLOCK_0:
+            if (opcode == 0x10) {
+                fetch8();
+                cpu.state = CPU_STOPPED;
+                return 1;
+            }
             break;
         case BLOCK_1:
-            if (opcode == HALT_OPCODE)
-                break;
+            if (opcode == HALT_OPCODE){
+                if (cpu.IME == 0 && cpu.state == CPU_RUNNING && interrupts_pending()) {
+                    cpu.state = CPU_HALT_BUG;
+                }
+                else {
+                    cpu.state = CPU_HALTED;
+                }
+                return 1;
+            }
             source_code = opcode & 0b111;
             dest_code = (opcode >> 3) & 0b111;
             value = read_operand8(source_code);
@@ -467,7 +517,7 @@ uint8_t execute(void) {
                     return 4;
 
                 case 0xFB: // EI
-                    cpu.IME_next = 1;
+                    if (cpu.IME_next == 0) {cpu.IME_next = 2;}
                     return 1;
                 case 0xDB:
                 case 0xDD:
