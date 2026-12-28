@@ -410,6 +410,32 @@ static uint8_t execute_block0(uint8_t opcode) {
             cpu.A = rotate_shift8(opcode >> 3, cpu.A);
             cpu.F &= C_FLAG_MSK; // Unlike CB rotations, these always clear Z.
             return 1;
+        case 0x27:; // DAA
+            uint8_t correction = 0;
+            if (cpu.F & N_FLAG_MSK) {
+                if (cpu.F & H_FLAG_MSK) {
+                    correction += 0x06;
+                }
+                if (cpu.F & C_FLAG_MSK) {
+                    correction += 0x60;
+                }
+                cpu.A -= correction;
+            }
+            else {
+                if (cpu.F & H_FLAG_MSK || (cpu.A & 0x0F) > 0x9) {
+                    correction += 0x06;
+                }
+                if (cpu.F & C_FLAG_MSK || cpu.A > 0x99) {
+                    correction += 0x60;
+                    cpu.F |= C_FLAG_MSK;
+                }
+                cpu.A += correction;
+            }
+            cpu.F &= ~(H_FLAG_MSK | Z_FLAG_MSK);
+            if (cpu.A == 0) {
+                cpu.F |= Z_FLAG_MSK;
+            }
+            return 1;
         case 0x2F: // CPL
             cpu.A = ~cpu.A;
             cpu.F |= N_FLAG_MSK | H_FLAG_MSK;
