@@ -451,6 +451,152 @@ static uint8_t execute_block0(uint8_t opcode) {
     return 0;
 }
 
+static uint8_t execute_block3(uint8_t opcode) {
+    int8_t e;
+    uint16_t nn;
+
+    if ((opcode & 0b111) == 0b110) {
+        uint8_t operator_code = (opcode >> 3) & 0b111;
+        uint8_t value = fetch8();
+        arithmetic_8bit(operator_code, value);
+        return 2;
+    }
+
+    uint8_t cc = (opcode >> 3) & 0b11;
+    switch (opcode & 0b11100111) {
+        case 0b11000000: // RET cc
+            if (!check_condition(cc)) {return 2;}
+            cpu.PC = pop16();
+            return 5;
+        case 0b11000010: // JP cc, nn
+            nn = fetch16();
+            if (!check_condition(cc)) {return 3;}
+            cpu.PC = nn;
+            return 4;
+        case 0b11000100: // CALL cc, nn
+            nn = fetch16();
+            if (!check_condition(cc)) {return 3;}
+            push16(cpu.PC);
+            cpu.PC = nn;
+            return 6;
+    }
+
+    uint8_t reg_code = (opcode & R16STK_MSK) >> R16STK_POS;
+    switch (opcode & 0b11001111) {
+        case 0b11000001:
+            write_r16_stk(reg_code, pop16());
+            return 3;
+        case 0b11000101:
+            nn = read_r16_stk(reg_code);
+            push16(nn);
+            return 4;
+    }
+
+    if ((opcode & 0b11000111) == 0b11000111) {
+        push16(cpu.PC);
+        cpu.PC = opcode & 0b00111000;
+        return 4;
+    }
+
+    switch (opcode) {
+        case 0xC3: // JP nn
+            cpu.PC = fetch16();
+            return 4;
+
+        case 0xC9: // RET
+            cpu.PC = pop16();
+            return 4;
+
+        case 0xCB: // PREFIX CB
+            return execute_cb(fetch8());
+
+        case 0xCD: // CALL nn
+            nn = fetch16();
+            push16(cpu.PC);
+            cpu.PC = nn;
+            return 6;
+
+        case 0xD9: // RETI
+            cpu.PC = pop16();
+            cpu.IME = 1;
+            return 4;
+
+        case 0xE0: // LDH (a8), A
+            nn = 0xFF00 | fetch8();
+            bus_write(nn, cpu.A);
+            return 3;
+
+        case 0xE2: // LDH (C), A
+            nn = 0xFF00 | cpu.C;
+            bus_write(nn, cpu.A);
+            return 2;
+
+        case 0xF8: // LD HL, SP+e8
+        case 0xE8: // ADD SP, e8
+            e = fetch8();
+            nn = cpu.SP + e;
+            cpu.F = 0;
+            cpu.F |= ((cpu.SP & 0x0F) + ((uint8_t) e & 0xF) > 0x0F) << H_FLAG_POS;
+            cpu.F |= ((cpu.SP & 0xFF) + (uint8_t) e > 0xFF) << C_FLAG_POS;
+            if (opcode == 0xF8) {
+                cpu.H = nn >> 8;
+                cpu.L = nn & 0xFF;
+                return 3;
+            }
+            cpu.SP = nn;
+            return 4;
+
+        case 0xE9: // JP HL
+            cpu.PC = getHL();
+            return 1;
+
+        case 0xEA: // LD (a16), A
+            nn = fetch16();
+            bus_write(nn, cpu.A);
+            return 4;
+
+        case 0xF0: // LDH A, (a8)
+            nn = 0xFF00 | fetch8();
+            cpu.A = bus_read(nn);
+            return 3;
+
+        case 0xF2: // LDH A, (C)
+            nn = 0xFF00 | cpu.C;
+            cpu.A = bus_read(nn);
+            return 2;
+
+        case 0xF3: // DI
+            cpu.IME = 0;
+            cpu.IME_next = 0;
+            return 1;
+
+        case 0xF9: // LD SP, HL
+            cpu.SP = getHL();
+            return 2;
+
+        case 0xFA: // LD A, (a16)
+            nn = fetch16();
+            cpu.A = bus_read(nn);
+            return 4;
+
+        case 0xFB: // EI
+            if (cpu.IME_next == 0) {cpu.IME_next = 2;}
+            return 1;
+        case 0xDB:
+        case 0xDD:
+        case 0xE3:
+        case 0xE4:
+        case 0xEB:
+        case 0xEC:
+        case 0xED:
+        case 0xF4:
+        case 0xFC:
+        case 0xFD:
+            //TODO Hard Lock
+    }
+    return 0;
+}
+
 uint8_t execute(void) {
     if (cpu.state == CPU_STOPPED) {
         if (!WAKE) {return 0;}
@@ -496,10 +642,6 @@ uint8_t execute(void) {
     uint8_t source_code;
     uint8_t operator_code;
     uint8_t operand_code;
-    uint8_t reg_code;
-    uint8_t cc;
-    int8_t e;
-    uint16_t nn;
 
     switch(opcode >> 6) {
         case BLOCK_0:
@@ -532,147 +674,8 @@ uint8_t execute(void) {
             }
             return 1;
         case BLOCK_3:
-            if ((opcode & 0b111) == 0b110) {
-                operator_code = (opcode >> 3) & 0b111;
-                value = fetch8();
-                arithmetic_8bit(operator_code, value);
-                return 2;
-            }
-            cc = (opcode >> 3) & 0b11;
-            switch(opcode & 0b11100111){
-                case 0b11000000:
-                    if (!check_condition(cc)) {return 2;}
-                    cpu.PC = pop16();
-                    return 5;
-                    //ret cond
-                case 0b11000010:
-                    nn = fetch16();
-                    if (!check_condition(cc)) {return 3;}
-                    cpu.PC = nn;
-                    return 4;
-                    //jp cond
-                case 0b11000100:
-                    nn = fetch16();
-                    if (!check_condition(cc)) {return 3;}
-                    push16(cpu.PC);
-                    cpu.PC = nn;
-                    return 6;
-                    //call cond
-            }
-            reg_code = (opcode & R16STK_MSK) >> R16STK_POS;
-            switch(opcode & 0b11001111) {
-                case 0b11000001:
-                    write_r16_stk(reg_code, pop16());
-                    return 3;
-                case 0b11000101:
-                    nn = read_r16_stk(reg_code);
-                    push16(nn);
-                    return 4;
-            }
-            if ((opcode & 0b11000111) == 0b11000111) {
-                push16(cpu.PC);
-                cpu.PC = opcode & 0b00111000;
-                return 4;
-            }
-            switch (opcode) {
-                case 0xC3: // JP nn
-                    cpu.PC = fetch16();
-                    return 4;
-
-                case 0xC9: // RET
-                    cpu.PC = pop16();
-                    return 4;
-
-                case 0xCB: // PREFIX CB
-                    return execute_cb(fetch8());
-
-                case 0xCD: // CALL nn
-                    nn = fetch16();
-                    push16(cpu.PC);
-                    cpu.PC = nn;
-                    return 6;
-
-                case 0xD9: // RETI
-                    cpu.PC = pop16();
-                    cpu.IME = 1;
-                    return 4;
-
-                case 0xE0: // LDH (a8), A
-                    nn = 0xFF00 | fetch8();
-                    bus_write(nn, cpu.A);
-                    return 3;
-
-                case 0xE2: // LDH (C), A
-                    nn = 0xFF00 | cpu.C;
-                    bus_write(nn, cpu.A);
-                    return 2;
-
-                case 0xF8: // LD HL, SP+e8
-                case 0xE8: // ADD SP, e8
-                    e = fetch8();
-                    nn = cpu.SP + e;
-                    cpu.F = 0;
-                    cpu.F |= ((cpu.SP & 0x0F) + ((uint8_t) e & 0xF) > 0x0F) << H_FLAG_POS;
-                    cpu.F |= ((cpu.SP & 0xFF) + (uint8_t) e > 0xFF) << C_FLAG_POS;
-                    if (opcode == 0xF8) {
-                        cpu.H = nn >> 8;
-                        cpu.L = nn & 0xFF;
-                        return 3;
-                    }
-                    cpu.SP = nn;
-                    return 4;
-
-                case 0xE9: // JP HL
-                    cpu.PC = getHL();
-                    return 1;
-
-                case 0xEA: // LD (a16), A
-                    nn = fetch16();
-                    bus_write(nn, cpu.A);
-                    return 4;
-
-                case 0xF0: // LDH A, (a8)
-                    nn = 0xFF00 | fetch8();
-                    cpu.A = bus_read(nn);
-                    return 3;
-
-                case 0xF2: // LDH A, (C)
-                    nn = 0xFF00 | cpu.C;
-                    cpu.A = bus_read(nn);
-                    return 2;
-
-                case 0xF3: // DI
-                    cpu.IME = 0;
-                    cpu.IME_next = 0;
-                    return 1;
-
-                case 0xF9: // LD SP, HL
-                    cpu.SP = getHL();
-                    return 2;
-
-                case 0xFA: // LD A, (a16)
-                    nn = fetch16();
-                    cpu.A = bus_read(nn);
-                    return 4;
-
-                case 0xFB: // EI
-                    if (cpu.IME_next == 0) {cpu.IME_next = 2;}
-                    return 1;
-                case 0xDB:
-                case 0xDD:
-                case 0xE3:
-                case 0xE4:
-                case 0xEB:
-                case 0xEC:
-                case 0xED:
-                case 0xF4:
-                case 0xFC:
-                case 0xFD:
-                    //TODO Hard Lock
-            }
-            break;
+            return execute_block3(opcode);
     }
 
     return 0;
-
 }
