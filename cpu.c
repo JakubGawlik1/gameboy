@@ -115,7 +115,18 @@ static void write_r16_stk(uint8_t code, uint16_t value) {
     }
 }
 
+// Block 0 uses SP where stack instructions use AF.
+static uint16_t read_r16(uint8_t code) {
+    return code == 3 ? cpu.SP : read_r16_stk(code);
+}
 
+static void write_r16(uint8_t code, uint16_t value) {
+    if (code == 3) {
+        cpu.SP = value;
+    } else {
+        write_r16_stk(code, value);
+    }
+}
 
 void cpu_init(uint8_t checksum) {
     cpu.A = 0x01;
@@ -311,6 +322,109 @@ static void arithmetic_8bit(uint8_t operator_code, uint8_t value) {
     if (operator_code != 7) { cpu.A = result; }
 }
 
+static uint8_t execute_block0(uint8_t opcode) {
+    uint8_t r8 = (opcode >> 3) & 7;
+    uint8_t r16 = opcode >> 4;
+
+    switch (opcode & 7) {
+        case 4: // INC r8
+        case 5: { // DEC r8
+            bool decrement = (opcode & 1) != 0;
+            uint8_t value = read_operand8(r8);
+            uint8_t result = decrement ? value - 1 : value + 1;
+            cpu.F &= C_FLAG_MSK;
+            if (decrement) cpu.F |= N_FLAG_MSK;
+            if ((value & 0x0F) == (decrement ? 0 : 0x0F)) cpu.F |= H_FLAG_MSK;
+            if (result == 0) cpu.F |= Z_FLAG_MSK;
+            write_operand8(r8, result);
+            return r8 == 6 ? 3 : 1;
+        }
+        case 6: // LD r8, n8
+            write_operand8(r8, fetch8());
+            return r8 == 6 ? 3 : 2;
+    }
+
+    switch (opcode & 0x0F) {
+        case 0x01: // LD r16, n16
+            write_r16(r16, fetch16());
+            return 3;
+        case 0x02: // LD (BC/DE/HL+/HL-), A
+        case 0x0A: { // LD A, (BC/DE/HL+/HL-)
+            uint16_t address = r16 < 2 ? read_r16(r16) : getHL();
+            if (opcode & 0x08) {
+                cpu.A = bus_read(address);
+            } else {
+                bus_write(address, cpu.A);
+            }
+            if (r16 == 2) write_r16(2, address + 1);
+            if (r16 == 3) write_r16(2, address - 1);
+            return 2;
+        }
+        case 0x03: // INC r16
+            write_r16(r16, read_r16(r16) + 1);
+            return 2;
+        case 0x0B: // DEC r16
+            write_r16(r16, read_r16(r16) - 1);
+            return 2;
+        case 0x09: { // ADD HL, r16
+            uint16_t hl = getHL();
+            uint16_t value = read_r16(r16);
+            uint32_t sum = (uint32_t)hl + value;
+            cpu.F &= Z_FLAG_MSK;
+            if ((hl & 0xFFF) + (value & 0xFFF) > 0xFFF) cpu.F |= H_FLAG_MSK;
+            if (sum > 0xFFFF) cpu.F |= C_FLAG_MSK;
+            write_r16(2, (uint16_t)sum);
+            return 2;
+        }
+    }
+
+    switch (opcode) {
+        case 0x00: // NOP
+            return 1;
+        case 0x08: { // LD (a16), SP
+            uint16_t address = fetch16();
+            bus_write(address, cpu.SP & 0xFF);
+            bus_write((uint16_t)(address + 1), cpu.SP >> 8);
+            return 5;
+        }
+        case 0x10: // STOP
+            fetch8();
+            cpu.state = CPU_STOPPED;
+            return 1;
+        case 0x18: // JR e8
+        case 0x20: // JR NZ, e8
+        case 0x28: // JR Z, e8
+        case 0x30: // JR NC, e8
+        case 0x38: { // JR C, e8
+            int8_t offset = (int8_t)fetch8();
+            if (opcode != 0x18 && !check_condition((opcode >> 3) & 3)) {
+                return 2;
+            }
+            cpu.PC += offset;
+            return 3;
+        }
+        case 0x07: // RLCA
+        case 0x0F: // RRCA
+        case 0x17: // RLA
+        case 0x1F: // RRA
+            cpu.A = rotate_shift8(opcode >> 3, cpu.A);
+            cpu.F &= C_FLAG_MSK; // Unlike CB rotations, these always clear Z.
+            return 1;
+        case 0x2F: // CPL
+            cpu.A = ~cpu.A;
+            cpu.F |= N_FLAG_MSK | H_FLAG_MSK;
+            return 1;
+        case 0x37: // SCF
+            cpu.F = (cpu.F & Z_FLAG_MSK) | C_FLAG_MSK;
+            return 1;
+        case 0x3F: // CCF
+            cpu.F &= Z_FLAG_MSK | C_FLAG_MSK;
+            cpu.F ^= C_FLAG_MSK;
+            return 1;
+    }
+    return 0;
+}
+
 uint8_t execute(void) {
     if (cpu.state == CPU_STOPPED) {
         if (!WAKE) {return 0;}
@@ -363,12 +477,7 @@ uint8_t execute(void) {
 
     switch(opcode >> 6) {
         case BLOCK_0:
-            if (opcode == 0x10) {
-                fetch8();
-                cpu.state = CPU_STOPPED;
-                return 1;
-            }
-            break;
+            return execute_block0(opcode);
         case BLOCK_1:
             if (opcode == HALT_OPCODE){
                 if (cpu.IME == 0 && cpu.state == CPU_RUNNING && interrupts_pending()) {
