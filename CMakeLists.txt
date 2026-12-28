@@ -17,10 +17,17 @@ if(BUILD_TESTING)
         add_test(NAME bus.${test_case} COMMAND test_bus ${test_case})
     endforeach()
 
-    function(add_cpu_tests block first last)
+    function(add_cpu_test_target block)
         add_executable(test_${block} tests/test_${block}.c cpu.c interrupts.c)
         target_compile_definitions(test_${block} PRIVATE CPU_TEST)
         target_include_directories(test_${block} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    endfunction()
+
+    add_cpu_test_target(block0)
+    add_test(NAME cpu.block0 COMMAND test_block0)
+
+    function(add_cpu_tests block first last)
+        add_cpu_test_target(${block})
         foreach(opcode RANGE ${first} ${last})
             math(EXPR hex_opcode "${opcode}" OUTPUT_FORMAT HEXADECIMAL)
             add_test(NAME cpu.${block}.${hex_opcode} COMMAND test_${block} ${hex_opcode})
