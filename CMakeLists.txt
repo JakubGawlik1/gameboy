@@ -17,7 +17,7 @@ include(CTest)
 if(BUILD_TESTING)
     add_executable(test_bus tests/test_bus.c ${BUS_SOURCES})
     target_include_directories(test_bus PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-    foreach(test_case IN ITEMS ram echo rom no_eram)
+    foreach(test_case IN ITEMS ram echo rom no_eram io)
         add_test(NAME bus.${test_case} COMMAND test_bus ${test_case})
     endforeach()
 

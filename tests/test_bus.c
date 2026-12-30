@@ -1,5 +1,6 @@
 #include "bus.h"
 #include "cartridge.h"
+#include "interrupts.h"
 
 #include <stdbool.h>
 #include <stdio.h>
@@ -38,6 +39,30 @@ static void test_ram(void) {
             }
         }
     }
+}
+
+static void test_io(void) {
+    // Give each register a distinct value to detect overlapping mappings.
+    for (uint16_t a = 0xFF00; a <= 0xFF7F; a++) {
+        bus_write(a, (uint8_t)(a ^ 0x55));
+    }
+    for (uint16_t a = 0xFF00; a <= 0xFF7F; a++) {
+        bool mapped = a <= 0xFF02 || (a >= 0xFF04 && a <= 0xFF07) ||
+                      (a >= 0xFF0F && a <= 0xFF26 && a != 0xFF15 && a != 0xFF1F) ||
+                      (a >= 0xFF30 && a <= 0xFF4B) || a == 0xFF50;
+        expect_byte(a, mapped ? (uint8_t)(a ^ 0x55) : 0xFF);
+    }
+
+    // Both the bus and the interrupt controller must see the same IF register.
+    bus_write(0xFFFF, INT_TIMER);
+    bus_write(0xFF0F, INT_TIMER | INT_VBLANK);
+    if (interrupts_pending() != INT_TIMER) {
+        fprintf(stderr, "Expected only the timer interrupt to be pending\n");
+        exit(EXIT_FAILURE);
+    }
+    clear_IF_flag(INT_TIMER);
+    expect_byte(0xFF0F, INT_VBLANK);
+    expect_byte(0xFFFF, INT_TIMER);
 }
 
 static void test_echo(void) {
@@ -103,6 +128,8 @@ int main(int argc, char **argv) {
     }
     if (strcmp(argv[1], "ram") == 0) {
         test_ram();
+    } else if (strcmp(argv[1], "io") == 0) {
+        test_io();
     } else if (strcmp(argv[1], "echo") == 0) {
         test_echo();
     } else if (strcmp(argv[1], "rom") == 0) {
