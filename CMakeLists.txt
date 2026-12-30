@@ -7,7 +7,7 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
 set(BUS_SOURCES
-    bus.c cartridge.c interrupts.c
+    bus.c cartridge.c interrupts.c io.c
     joypad.c serial.c timer.c apu.c ppu.c dma.c boot_rom.c
 )
 add_executable(gameboy main.c cpu.c ${BUS_SOURCES})
