@@ -6,12 +6,16 @@ set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
-add_executable(gameboy main.c bus.c cpu.c cartridge.c interrupts.c)
+set(BUS_SOURCES
+    bus.c cartridge.c interrupts.c
+    joypad.c serial.c timer.c apu.c ppu.c dma.c boot_rom.c
+)
+add_executable(gameboy main.c cpu.c ${BUS_SOURCES})
 target_include_directories(gameboy PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 
 include(CTest)
 if(BUILD_TESTING)
-    add_executable(test_bus tests/test_bus.c bus.c cartridge.c interrupts.c)
+    add_executable(test_bus tests/test_bus.c ${BUS_SOURCES})
     target_include_directories(test_bus PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     foreach(test_case IN ITEMS ram echo rom no_eram)
         add_test(NAME bus.${test_case} COMMAND test_bus ${test_case})
