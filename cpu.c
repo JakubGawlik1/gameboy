@@ -1,6 +1,8 @@
 #include "cpu.h"
 #include "bus.h"
 #include "interrupts.h"
+#include "ppu.h"
+#include "sync.h"
 #include <assert.h>
 #include <stdint.h>
 
@@ -17,14 +19,23 @@ static void cpu_internal_cycle(void) {
     cpu_dots += DOTS_PER_M_CYCLE;
 }
 
+static bool prepare_cpu_bus_access(uint16_t address) {
+    if (requires_ppu_sync(address)) {
+        ppu_sync(cpu_dots);
+    }
+    return cpu_can_access(address);
+}
+
 static uint8_t cpu_bus_read(uint16_t address) {
-    uint8_t value = bus_read(address);
+    uint8_t value = prepare_cpu_bus_access(address) ? bus_read(address) : 0xFF;
     cpu_dots += DOTS_PER_M_CYCLE;
     return value;
 }
 
 static void cpu_bus_write(uint16_t address, uint8_t value) {
-    bus_write(address, value);
+    if (prepare_cpu_bus_access(address)) {
+        bus_write(address, value);
+    }
     cpu_dots += DOTS_PER_M_CYCLE;
 }
 
