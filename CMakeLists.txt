@@ -30,6 +30,8 @@ if(BUILD_TESTING)
 
     add_cpu_test_target(block0)
     add_test(NAME cpu.block0 COMMAND test_block0)
+    add_cpu_test_target(timing)
+    add_test(NAME cpu.timing COMMAND test_timing)
 
     function(add_cpu_tests block first last)
         add_cpu_test_target(${block})
