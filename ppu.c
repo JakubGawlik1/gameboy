@@ -2,6 +2,12 @@
 #include <stdbool.h>
 
 static uint8_t registers[WX - LCDC + 1u];
+static uint32_t ppu_dots;
+
+void ppu_sync(uint32_t current_dot) {
+    // Track time only until PPU mode transitions are implemented.
+    ppu_dots = current_dot;
+}
 
 static bool is_lcd_register(uint16_t address) {
     // OAM DMA at 0xFF46 belongs to the DMA module.

@@ -20,6 +20,7 @@ struct CPU {
 
 uint8_t execute(void);
 void cpu_init(uint8_t checksum);
+uint32_t cpu_get_dots(void);
 
 #ifdef CPU_TEST
 struct CPU cpu_get_state(void);

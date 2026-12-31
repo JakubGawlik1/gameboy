@@ -4,7 +4,29 @@
 #include <assert.h>
 #include <stdint.h>
 
+#define DOTS_PER_M_CYCLE 4u
+
 static struct CPU cpu;
+static uint32_t cpu_dots;
+
+uint32_t cpu_get_dots(void) {
+    return cpu_dots;
+}
+
+static void cpu_internal_cycle(void) {
+    cpu_dots += DOTS_PER_M_CYCLE;
+}
+
+static uint8_t cpu_bus_read(uint16_t address) {
+    uint8_t value = bus_read(address);
+    cpu_dots += DOTS_PER_M_CYCLE;
+    return value;
+}
+
+static void cpu_bus_write(uint16_t address, uint8_t value) {
+    bus_write(address, value);
+    cpu_dots += DOTS_PER_M_CYCLE;
+}
 
 #ifdef CPU_TEST
 struct CPU cpu_get_state(void) {
@@ -43,23 +65,23 @@ void cpu_set_state(struct CPU state) {
 #endif
 
 static uint8_t fetch8(void) {
-    return bus_read(cpu.PC++);
+    return cpu_bus_read(cpu.PC++);
 }
 
 static uint16_t fetch16(void) {
-    uint8_t lsb = bus_read(cpu.PC++);
-    uint8_t msb = bus_read(cpu.PC++);
+    uint8_t lsb = cpu_bus_read(cpu.PC++);
+    uint8_t msb = cpu_bus_read(cpu.PC++);
 
     return (uint16_t) msb << 8 | lsb;
 }
 static uint16_t pop16(void){
-    uint8_t lsb = bus_read(cpu.SP++);
-    uint8_t msb = bus_read(cpu.SP++);
+    uint8_t lsb = cpu_bus_read(cpu.SP++);
+    uint8_t msb = cpu_bus_read(cpu.SP++);
     return (uint16_t) msb << 8 | lsb;
 }
 static void push16(uint16_t value){
-    bus_write(--cpu.SP, value >> 8);
-    bus_write(--cpu.SP, value & 0xFF);
+    cpu_bus_write(--cpu.SP, value >> 8);
+    cpu_bus_write(--cpu.SP, value & 0xFF);
 }
 
 static uint16_t getHL(void){
@@ -129,6 +151,7 @@ static void write_r16(uint8_t code, uint16_t value) {
 }
 
 void cpu_init(uint8_t checksum) {
+    cpu_dots = 0;
     cpu.A = 0x01;
     cpu.B = 0x00;
     cpu.C = 0x13;
@@ -171,7 +194,7 @@ static void write_operand8(uint8_t code, uint8_t value) {
             cpu.L = value;
             break;
         case 6:
-            bus_write(getHL(), value);
+            cpu_bus_write(getHL(), value);
             break;
         case 7:
             cpu.A = value;
@@ -195,7 +218,7 @@ static uint8_t read_operand8(uint8_t code) {
         case 5:
             return cpu.L;
         case 6:
-            return bus_read(getHL());
+            return cpu_bus_read(getHL());
         case 7:
             return cpu.A;
 
@@ -352,21 +375,24 @@ static uint8_t execute_block0(uint8_t opcode) {
         case 0x0A: { // LD A, (BC/DE/HL+/HL-)
             uint16_t address = r16 < 2 ? read_r16(r16) : getHL();
             if (opcode & 0x08) {
-                cpu.A = bus_read(address);
+                cpu.A = cpu_bus_read(address);
             } else {
-                bus_write(address, cpu.A);
+                cpu_bus_write(address, cpu.A);
             }
             if (r16 == 2) write_r16(2, address + 1);
             if (r16 == 3) write_r16(2, address - 1);
             return 2;
         }
         case 0x03: // INC r16
+            cpu_internal_cycle();
             write_r16(r16, read_r16(r16) + 1);
             return 2;
         case 0x0B: // DEC r16
+            cpu_internal_cycle();
             write_r16(r16, read_r16(r16) - 1);
             return 2;
         case 0x09: { // ADD HL, r16
+            cpu_internal_cycle();
             uint16_t hl = getHL();
             uint16_t value = read_r16(r16);
             uint32_t sum = (uint32_t)hl + value;
@@ -383,12 +409,12 @@ static uint8_t execute_block0(uint8_t opcode) {
             return 1;
         case 0x08: { // LD (a16), SP
             uint16_t address = fetch16();
-            bus_write(address, cpu.SP & 0xFF);
-            bus_write((uint16_t)(address + 1), cpu.SP >> 8);
+            cpu_bus_write(address, cpu.SP & 0xFF);
+            cpu_bus_write((uint16_t)(address + 1), cpu.SP >> 8);
             return 5;
         }
         case 0x10: // STOP
-            fetch8();
+            cpu.PC++; // Skip the padding byte without charging a second M-cycle.
             cpu.state = CPU_STOPPED;
             return 1;
         case 0x18: // JR e8
@@ -400,6 +426,7 @@ static uint8_t execute_block0(uint8_t opcode) {
             if (opcode != 0x18 && !check_condition((opcode >> 3) & 3)) {
                 return 2;
             }
+            cpu_internal_cycle();
             cpu.PC += offset;
             return 3;
         }
@@ -465,17 +492,21 @@ static uint8_t execute_block3(uint8_t opcode) {
     uint8_t cc = (opcode >> 3) & 0b11;
     switch (opcode & 0b11100111) {
         case 0b11000000: // RET cc
+            cpu_internal_cycle();
             if (!check_condition(cc)) {return 2;}
             cpu.PC = pop16();
+            cpu_internal_cycle();
             return 5;
         case 0b11000010: // JP cc, nn
             nn = fetch16();
             if (!check_condition(cc)) {return 3;}
+            cpu_internal_cycle();
             cpu.PC = nn;
             return 4;
         case 0b11000100: // CALL cc, nn
             nn = fetch16();
             if (!check_condition(cc)) {return 3;}
+            cpu_internal_cycle();
             push16(cpu.PC);
             cpu.PC = nn;
             return 6;
@@ -488,11 +519,13 @@ static uint8_t execute_block3(uint8_t opcode) {
             return 3;
         case 0b11000101:
             nn = read_r16_stk(reg_code);
+            cpu_internal_cycle();
             push16(nn);
             return 4;
     }
 
     if ((opcode & 0b11000111) == 0b11000111) {
+        cpu_internal_cycle();
         push16(cpu.PC);
         cpu.PC = opcode & 0b00111000;
         return 4;
@@ -501,10 +534,12 @@ static uint8_t execute_block3(uint8_t opcode) {
     switch (opcode) {
         case 0xC3: // JP nn
             cpu.PC = fetch16();
+            cpu_internal_cycle();
             return 4;
 
         case 0xC9: // RET
             cpu.PC = pop16();
+            cpu_internal_cycle();
             return 4;
 
         case 0xCB: // PREFIX CB
@@ -512,28 +547,31 @@ static uint8_t execute_block3(uint8_t opcode) {
 
         case 0xCD: // CALL nn
             nn = fetch16();
+            cpu_internal_cycle();
             push16(cpu.PC);
             cpu.PC = nn;
             return 6;
 
         case 0xD9: // RETI
             cpu.PC = pop16();
+            cpu_internal_cycle();
             cpu.IME = 1;
             return 4;
 
         case 0xE0: // LDH (a8), A
             nn = 0xFF00 | fetch8();
-            bus_write(nn, cpu.A);
+            cpu_bus_write(nn, cpu.A);
             return 3;
 
         case 0xE2: // LDH (C), A
             nn = 0xFF00 | cpu.C;
-            bus_write(nn, cpu.A);
+            cpu_bus_write(nn, cpu.A);
             return 2;
 
         case 0xF8: // LD HL, SP+e8
         case 0xE8: // ADD SP, e8
             e = fetch8();
+            cpu_internal_cycle();
             nn = cpu.SP + e;
             cpu.F = 0;
             cpu.F |= ((cpu.SP & 0x0F) + ((uint8_t) e & 0xF) > 0x0F) << H_FLAG_POS;
@@ -543,6 +581,7 @@ static uint8_t execute_block3(uint8_t opcode) {
                 cpu.L = nn & 0xFF;
                 return 3;
             }
+            cpu_internal_cycle();
             cpu.SP = nn;
             return 4;
 
@@ -552,17 +591,17 @@ static uint8_t execute_block3(uint8_t opcode) {
 
         case 0xEA: // LD (a16), A
             nn = fetch16();
-            bus_write(nn, cpu.A);
+            cpu_bus_write(nn, cpu.A);
             return 4;
 
         case 0xF0: // LDH A, (a8)
             nn = 0xFF00 | fetch8();
-            cpu.A = bus_read(nn);
+            cpu.A = cpu_bus_read(nn);
             return 3;
 
         case 0xF2: // LDH A, (C)
             nn = 0xFF00 | cpu.C;
-            cpu.A = bus_read(nn);
+            cpu.A = cpu_bus_read(nn);
             return 2;
 
         case 0xF3: // DI
@@ -571,12 +610,13 @@ static uint8_t execute_block3(uint8_t opcode) {
             return 1;
 
         case 0xF9: // LD SP, HL
+            cpu_internal_cycle();
             cpu.SP = getHL();
             return 2;
 
         case 0xFA: // LD A, (a16)
             nn = fetch16();
-            cpu.A = bus_read(nn);
+            cpu.A = cpu_bus_read(nn);
             return 4;
 
         case 0xFB: // EI
@@ -601,6 +641,7 @@ static uint8_t execute_block3(uint8_t opcode) {
 uint8_t execute(void) {
     if (cpu.state == CPU_STOPPED) {
         if (!WAKE) {return 0;}
+        cpu_internal_cycle();
         cpu.state = CPU_RUNNING;
         return 1;
     }
@@ -617,17 +658,21 @@ uint8_t execute(void) {
     uint8_t pending_mask = interrupts_pending();
     if (cpu.state == CPU_HALTED) {
         if (!pending_mask) {
+            cpu_internal_cycle();
             return 1;
         }
         cpu.state = CPU_RUNNING;
     }
     if (cpu.IME && pending_mask) {
-        // two wait states (+2M-cycles)
+        // Two wait cycles before the stack writes.
+        cpu_internal_cycle();
+        cpu_internal_cycle();
         if (cpu.state == CPU_HALT_BUG) {
             cpu.PC--;
             cpu.state = CPU_RUNNING;
         }
         push16(cpu.PC);
+        cpu_internal_cycle();
         if (pending_mask & INT_VBLANK) {
             cpu.PC = INT_VBLANK_VECTOR;
             clear_IF_flag(INT_VBLANK);
@@ -652,7 +697,7 @@ uint8_t execute(void) {
         return 5;
     }
 
-    uint8_t opcode = bus_read(cpu.PC);
+    uint8_t opcode = cpu_bus_read(cpu.PC);
 
     if (cpu.state == CPU_HALT_BUG) {
         cpu.state = CPU_RUNNING;

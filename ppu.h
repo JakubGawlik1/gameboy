@@ -14,5 +14,6 @@
 #define WY   0xFF4A
 #define WX   0xFF4B
 
+void ppu_sync(uint32_t current_dot);
 uint8_t ppu_read(uint16_t address);
 void ppu_write(uint16_t address, uint8_t value);
