@@ -6,11 +6,12 @@ set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
+set(CPU_SOURCES cpu.c sync.c)
 set(BUS_SOURCES
     bus.c cartridge.c interrupts.c io.c
     joypad.c serial.c timer.c apu.c ppu.c dma.c boot_rom.c
 )
-add_executable(gameboy main.c cpu.c ${BUS_SOURCES})
+add_executable(gameboy main.c ${CPU_SOURCES} ${BUS_SOURCES})
 target_include_directories(gameboy PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 
 include(CTest)
@@ -22,7 +23,7 @@ if(BUILD_TESTING)
     endforeach()
 
     function(add_cpu_test_target block)
-        add_executable(test_${block} tests/test_${block}.c cpu.c interrupts.c)
+        add_executable(test_${block} tests/test_${block}.c ${CPU_SOURCES} interrupts.c ppu.c)
         target_compile_definitions(test_${block} PRIVATE CPU_TEST)
         target_include_directories(test_${block} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     endfunction()
